@@ -8,7 +8,7 @@ from sqlalchemy.engine import URL
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    banco_id: str = "BCO1"
+    banco_id: str = "BCO2"
     private_key_path: Path = Path("keys/privada.pem")
     ventana_firma_seg: int = 300
     timeout_otros_bancos_seg: float = 5.0
@@ -21,6 +21,14 @@ class Settings(BaseSettings):
 
     # Orígenes permitidos para el frontend en el navegador, separados por coma. "*" = cualquiera.
     cors_origins: str = ""
+
+    # Secretos de rutas propias (fail-closed: vacíos -> esas rutas responden 503).
+    admin_api_key: str = ""  # back office: X-Admin-Key
+    atm_api_key: str = ""  # interfaz del cajero propio: X-Atm-Key
+
+    # Reconciliación de operaciones PENDIENTE contra otros bancos (0 = desactivada).
+    reconciliacion_intervalo_seg: int = 30
+    reconciliacion_max_intentos: int = 5
 
     db_host: str = "127.0.0.1"
     db_port: int = 3306

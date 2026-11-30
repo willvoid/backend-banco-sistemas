@@ -45,7 +45,8 @@ CREATE TABLE bancos (
   banco_id          VARCHAR(10)  NOT NULL PRIMARY KEY,   -- BCO1..BCO4
   nombre            VARCHAR(100) NOT NULL,
   url_base          VARCHAR(255) NOT NULL,
-  clave_publica_pem TEXT         NOT NULL,               -- Ed25519, PEM
+  -- Formato oficial (doc 02 §1, doc 06): base64 de los 32 bytes crudos. También se acepta PEM.
+  clave_publica_pem TEXT         NOT NULL,
   timeout_ms        INT UNSIGNED NOT NULL DEFAULT 5000,  -- doc 02 §4 paso 4
   activo            BOOLEAN      NOT NULL DEFAULT TRUE
 ) ENGINE=InnoDB;
@@ -74,6 +75,8 @@ CREATE TABLE titulares (
   id        BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   nombre    VARCHAR(150) NOT NULL,
   documento VARCHAR(30)  NOT NULL UNIQUE,            -- C.I.
+  email     VARCHAR(150) NULL,
+  telefono  VARCHAR(30)  NULL,
   creado_en DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
 ) ENGINE=InnoDB;
 
@@ -114,6 +117,10 @@ CREATE TABLE cuentas (
   id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   numero_cuenta   VARCHAR(30)     NOT NULL UNIQUE,
   titular_id      BIGINT UNSIGNED NOT NULL,
+  -- tipo y alias son de banca personal (doc 01 §8 los deja fuera del mínimo).
+  -- El alias es local a este banco: entre bancos solo viaja banco_id + numero_cuenta.
+  tipo            ENUM('CUENTA_CORRIENTE','CAJA_AHORRO') NOT NULL DEFAULT 'CUENTA_CORRIENTE',
+  alias           VARCHAR(30)     NULL UNIQUE,
   saldo           BIGINT UNSIGNED NOT NULL DEFAULT 0,
   saldo_reservado BIGINT UNSIGNED NOT NULL DEFAULT 0,
   estado          ENUM('ACTIVA','BLOQUEADA','CERRADA') NOT NULL DEFAULT 'ACTIVA',
@@ -287,7 +294,7 @@ CREATE TABLE sesiones_cajero (
 CREATE TABLE retiros_cajero (
   id                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   operacion_id      CHAR(36)        NOT NULL UNIQUE,
-  sesion_id         BIGINT UNSIGNED NOT NULL,
+  sesion_id         BIGINT UNSIGNED NULL,          -- opcional: la UI puede no manejar sesiones
   banco_cuenta      VARCHAR(10)     NOT NULL,
   numero_cuenta     VARCHAR(30)     NOT NULL,
   importe           BIGINT UNSIGNED NOT NULL,
@@ -343,7 +350,7 @@ CREATE TABLE solicitudes_entrantes (
 -- ---------------------------------------------------------------------
 
 CREATE VIEW v_cuentas AS
-SELECT c.numero_cuenta, t.nombre AS titular, c.estado,
+SELECT c.numero_cuenta, t.nombre AS titular, c.tipo, c.alias, c.estado,
        c.saldo, c.saldo_reservado, c.saldo - c.saldo_reservado AS saldo_disponible
 FROM cuentas c JOIN titulares t ON t.id = c.titular_id;
 
@@ -383,18 +390,17 @@ INSERT INTO codigos_error (codigo, http_status, descripcion, es_oficial) VALUES
  ('CONFLICTO_IDEMPOTENCIA',   409, 'La clave de idempotencia ya se usó con datos distintos', TRUE),
  ('NO_ENCONTRADO',            404, 'El identificador consultado no existe', TRUE),
  ('ERROR_INTERNO',            500, 'Error no controlado del banco que responde', TRUE),
- -- El doc 03 pide informar "PIN incorrecto" pero el catálogo no tiene código. A acordar con el BCP.
- ('PIN_INCORRECTO',           409, 'El PIN no es correcto (pendiente de acordar)', FALSE);
+ ('PIN_INCORRECTO',           403, 'El PIN no coincide con el de la cuenta (solo cajero)', TRUE);
 
 -- Reemplazar URLs y claves por las acordadas entre los 4 grupos.
 INSERT INTO bancos (banco_id, nombre, url_base, clave_publica_pem) VALUES
- ('BCO1', 'Banco 1', 'http://localhost:8001', 'PEGAR_CLAVE_PUBLICA_BCO1'),
- ('BCO2', 'Banco 2', 'http://localhost:8002', 'PEGAR_CLAVE_PUBLICA_BCO2'),
+ ('BCO1', 'Banco 1', 'http://localhost:8002', 'PEGAR_CLAVE_PUBLICA_BCO1'),
+ ('BCO2', 'Banco Familiar', 'http://localhost:8001', 'PEGAR_CLAVE_PUBLICA_BCO2'),
  ('BCO3', 'Banco 3', 'http://localhost:8003', 'PEGAR_CLAVE_PUBLICA_BCO3'),
  ('BCO4', 'Banco 4', 'http://localhost:8004', 'PEGAR_CLAVE_PUBLICA_BCO4');
 
 -- Cambiar por el banco_id de este grupo.
-INSERT INTO config_banco (banco_id) VALUES ('BCO1');
+INSERT INTO config_banco (banco_id) VALUES ('BCO2');
 
 -- Cuentas de prueba para el plan del doc 04. Los pin_hash los carga la
 -- aplicación con bcrypt/argon2; aquí quedan en NULL.
@@ -403,11 +409,11 @@ INSERT INTO titulares (nombre, documento) VALUES
  ('Bruno Gómez',  '1000002'),
  ('Carla Benítez','1000003');
 
-INSERT INTO cuentas (numero_cuenta, titular_id, saldo, estado) VALUES
- ('1001', 1,  5000000, 'ACTIVA'),     -- casos 1, 6, 15
- ('1002', 2,  1000000, 'ACTIVA'),     -- destino; caso 2 y 14 con saldo chico
- ('1003', 3, 50000000, 'ACTIVA'),     -- casos 5, 9, 17, 18 (límites)
- ('1004', 1,  2000000, 'BLOQUEADA'),  -- caso 4
- ('1005', 2,  2000000, 'CERRADA');    -- caso 4
+INSERT INTO cuentas (numero_cuenta, titular_id, tipo, saldo, estado) VALUES
+ ('1001', 1, 'CUENTA_CORRIENTE',  5000000, 'ACTIVA'),     -- casos 1, 6, 15
+ ('1002', 2, 'CAJA_AHORRO',       1000000, 'ACTIVA'),     -- destino; caso 2 y 14 con saldo chico
+ ('1003', 3, 'CUENTA_CORRIENTE', 50000000, 'ACTIVA'),     -- casos 5, 9, 17, 18 (límites)
+ ('1004', 1, 'CAJA_AHORRO',       2000000, 'BLOQUEADA'),  -- caso 4
+ ('1005', 2, 'CUENTA_CORRIENTE',  2000000, 'CERRADA');    -- caso 4
 
 INSERT INTO cajeros (codigo, ubicacion) VALUES ('ATM-01', 'Sucursal central');

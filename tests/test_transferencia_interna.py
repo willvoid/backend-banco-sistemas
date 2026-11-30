@@ -20,7 +20,7 @@ from tests.conftest import en_paralelo
 ANA, BRUNO, CARLA = 1, 2, 3
 
 
-def _sol(origen, destino, importe, banco="BCO1"):
+def _sol(origen, destino, importe, banco="BCO2"):
     return SolicitudTransferencia(
         cuenta_origen=origen, banco_destino=banco, cuenta_destino=destino, importe=importe
     )
@@ -142,12 +142,6 @@ def test_misma_cuenta_es_solicitud_invalida(S):
     assert _error(S, ANA, _sol("1001", "1001", 1_000)) == "SOLICITUD_INVALIDA"
 
 
-def test_interbancaria_todavia_no_implementada(S):
-    with pytest.raises(ApiError) as e:
-        _hacer(S, ANA, _sol("1001", "2001", 1_000, banco="BCO2"))
-    assert e.value.status == 501
-
-
 # --- Concurrencia (caso 14) ------------------------------------------------------------------------
 def test_caso14_dos_debitos_simultaneos_solo_uno_pasa(S):
     r = en_paralelo([lambda: _hacer(S, BRUNO, _sol("1002", "1001", 700_000)).estado] * 2)
@@ -183,7 +177,7 @@ def test_endpoint_devuelve_la_transferencia(S):
     app.dependency_overrides[usuario_actual] = lambda: Usuario(id=1, titular_id=ANA)
     try:
         cliente = TestClient(app, raise_server_exceptions=False)
-        cuerpo = {"cuenta_origen": "1001", "banco_destino": "BCO1", "cuenta_destino": "1002", "importe": 1234}
+        cuerpo = {"cuenta_origen": "1001", "banco_destino": "BCO2", "cuenta_destino": "1002", "importe": 1234}
         r = cliente.post("/transferencias", json=cuerpo, headers={"Idempotency-Key": "k-1"})
         assert r.status_code == 200, r.text
         assert r.json()["estado"] == "COMPLETADA" and r.json()["importe"] == 1234

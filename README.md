@@ -1,6 +1,7 @@
 # API del banco (FastAPI) — Sistema Bancario Distribuido Simulado
 
-Implementa el contrato de `05_openapi_v2.yaml` sobre la base `banco_familiar` (MySQL 8.0.16+).
+Implementa el contrato del BCP simulado (docs 01-06, `05_openapi_v2.yaml`) sobre la base
+`banco_familiar` (MySQL 8.0.16+), más una API propia para el frontend, el cajero y el back office.
 
 ## Puesta en marcha (VS Code)
 
@@ -12,14 +13,16 @@ Implementa el contrato de `05_openapi_v2.yaml` sobre la base `banco_familiar` (M
    .venv\Scripts\python.exe -m pip install -r requirements.txt
    ```
 3. Base de datos: ejecutar `db/schema_banco_familiar.sql` en MySQL (Workbench o consola). Crea la base y datos de prueba.
-4. Configurar `.env` (copiado de `.env.example`): `DB_PASSWORD`, `BANCO_ID`, etc.
-5. Claves Ed25519: `python -m scripts.generar_claves` (ya hay un par en `keys/` generado para pruebas locales;
-   **regeneralo** para el banco real). La **privada no se comparte**; la pública va a la tabla `bancos`
-   (tu fila) y al BCP simulado.
-6. Ejecutar: `F5` → *API: uvicorn (debug)* (puerto 8001), o la tarea **Ejecutar API**.
+   Si la base ya existía, aplicar en orden las migraciones que falten: `db/migracion_sesiones.sql`, `db/migracion_v3.sql`.
+4. Configurar `.env` (copiado de `.env.example`): `DB_PASSWORD`, `BANCO_ID`, `JWT_SECRET`, `ADMIN_API_KEY`, `ATM_API_KEY`.
+5. Claves Ed25519: `python -m scripts.generar_claves`. La **privada no se comparte**. La pública se entrega al
+   BCP en el formato oficial (base64 de 32 bytes, queda en `keys/publica.b64`; `--mostrar` la vuelve a imprimir).
+6. Registro de bancos: cuando el BCP reparta `06_registro_bancos_v2.json`, cargarlo con
+   `python -m scripts.importar_registro ruta/06_registro_bancos_v2.json` (llena la tabla `bancos`).
+7. Ejecutar: `F5` → *API: uvicorn (debug)* (puerto 8001), o la tarea **Ejecutar API**.
    Documentación interactiva en <http://127.0.0.1:8001/docs>; salud en `/health`.
-7. Tests: tarea **Tests** o `python -m pytest`. Los de transferencias necesitan MySQL y se saltean
-   si no se define `TEST_MYSQL_PORT`. Usan la base `banco_test`, que **se borra y se recrea**:
+8. Tests: tarea **Tests** o `python -m pytest`. Los que necesitan MySQL se saltean si no se define
+   `TEST_MYSQL_PORT`. Usan la base `banco_test`, que **se borra y se recrea**:
    ```powershell
    $env:TEST_MYSQL_PORT=3306; $env:TEST_MYSQL_PASSWORD="tu_clave"; python -m pytest
    ```
@@ -28,94 +31,103 @@ Implementa el contrato de `05_openapi_v2.yaml` sobre la base `banco_familiar` (M
 
 ```
 app/
-  main.py            app FastAPI, routers, /health
+  main.py            app FastAPI, routers, /health, job de reconciliación
   config.py          variables de entorno (.env)
   database.py        engine SQLAlchemy, sesión UTC
   models.py          modelos ORM (el esquema real es db/*.sql)
-  schemas.py         esquemas Pydantic del OpenAPI
+  schemas.py         esquemas Pydantic del OpenAPI y de la API propia
   errors.py          ApiError + formato {"error","mensaje"}
-  firma.py           cadena canónica, firmar/verificar Ed25519, hash de solicitud
-  dependencies.py    verificar_firma: autentica al banco que llama
+  firma.py           cadena canónica, firmar/verificar Ed25519, formato de clave del doc 06
+  dependencies.py    verificar_firma (bancos), X-Admin-Key y X-Atm-Key
   banco_client.py    llamar_banco(): cliente firmado hacia otros bancos
-  routers/           cuentas, interbancario, cajero, transferencias (frontend propio)
-  services/          lógica de negocio (transferencias)
-scripts/             generar_claves, cliente_prueba, crear_usuario, cargar_credenciales_prueba
-tests/               firma, errores, login (sin MySQL) y transferencias (con MySQL)
-db/                  schema_banco_familiar.sql
+  routers/           interbancario, cuentas, cajero (contrato); auth, transferencias, banca,
+                     cajero_propio, admin (API propia)
+  services/          lógica de negocio: transferencias, creditos, cajero, banca, admin,
+                     remoto (cómo leer respuestas de otros bancos), reconciliacion
+scripts/             generar_claves, importar_registro, cliente_prueba, crear_usuario, cargar_credenciales_prueba
+tests/               sin MySQL: firma, errores, login. Con MySQL: todo lo demás
+db/                  schema_banco_familiar.sql y migraciones
 ```
 
 ## Estado
 
-| Endpoint | Estado |
-|---|---|
-| `GET /cuentas/{numero}` | hecho |
-| `GET /interbancario/creditos/{transfer_id}` | hecho |
-| `GET /cajero/autorizaciones/{operacion_id}` | hecho |
-| `POST /auth/login`, `GET /auth/me`, `POST /auth/cambiar-password` | hecho (login JWT, ver abajo) |
-| `POST /interbancario/creditos` | hecho (este banco como destino) |
-| `POST /cajero/autorizaciones` | **pendiente** (501) |
-| `POST /transferencias` (frontend propio) | **interna hecha**; interbancaria pendiente (501) |
+| Parte | Endpoints | Estado |
+|---|---|---|
+| Contrato (otros bancos, con firma) | `POST/GET /interbancario/creditos`, `GET /cuentas/{n}`, `POST/GET /cajero/autorizaciones` | hecho |
+| Transferencias (frontend) | `POST /transferencias` (interna e interbancaria), `GET /transferencias/{id}`, `POST /transferencias/{id}/reconciliar`, `GET /transferencias/resolver-destino` | hecho |
+| Login y perfil | `POST /auth/login`, `/auth/logout`, `/auth/registro`, `GET/PATCH /auth/me`, `POST /auth/me/cuentas`, `POST /auth/cambiar-password` | hecho |
+| Banca personal | `GET /bancos`, `PATCH /cuentas/{n}/alias`, `GET /cuentas/{n}/movimientos` | hecho |
+| Cajero propio (`X-Atm-Key`) | `POST/GET /cajero/operaciones`, `POST /cajero/pin/validar`, `GET /cajero/cuentas/{n}` | hecho |
+| Back office (`X-Admin-Key`) | `POST /admin/cuentas`, `GET /admin/cuentas/{n}`, `PATCH /admin/cuentas/{n}/estado`, `PATCH /admin/cuentas/{n}/pin` | hecho |
 
-Ya funciona: verificación de firma, ventana de ±5 min, errores del catálogo y registro de rechazos en
-`solicitudes_entrantes`.
+Verificado de punta a punta con dos instancias reales (BCO2 y BCO1) con claves en el formato del doc 06:
+transferencias en ambos sentidos, retiros con tarjeta de otro banco, rechazos, firma inválida y un banco
+caído que se recupera (la transferencia queda PENDIENTE y el job la completa sola).
 
-## Transferencia interna (`POST /transferencias`)
+## Transferencias (`POST /transferencias`)
 
-Requiere `Authorization: Bearer <token>` y el header `Idempotency-Key` (se sugiere un UUID nuevo por
-cada transferencia que el usuario confirma; los reintentos de esa misma operación usan la misma clave).
+Requiere `Authorization: Bearer <token>` y el header `Idempotency-Key` (un UUID nuevo por cada transferencia
+que el usuario confirma; los reintentos de esa misma operación usan la misma clave).
 
 ```json
-{"cuenta_origen": "1001", "banco_destino": "BCO1", "cuenta_destino": "1002", "importe": 150000, "concepto": "opcional"}
+{"cuenta_origen": "1001", "banco_destino": "BCO1", "cuenta_destino": "2001", "importe": 150000, "concepto": "opcional"}
 ```
 
-- Una sola transacción: bloquea ambas cuentas (`FOR UPDATE`) en orden de número de cuenta, valida,
-  debita, acredita y registra `movimientos`, `consumo_diario`, `transferencias` y `eventos_operacion`.
-- Validaciones, en orden: cuenta origen activa → destino existe y activa → tope por operación
-  (10.000.000) → límite diario combinado → saldo disponible.
-- Errores: `PROHIBIDO` (403, la cuenta de origen no es del usuario), `CUENTA_NO_EXISTE` (404),
-  `CUENTA_INACTIVA` / `LIMITE_EXCEDIDO` / `FONDOS_INSUFICIENTES` / `CONFLICTO_IDEMPOTENCIA` (409),
-  `SOLICITUD_INVALIDA` (400, misma cuenta o falta `Idempotency-Key`).
-- Misma clave y mismos datos → mismo resultado sin volver a debitar (también si era un rechazo).
-- Si `banco_destino` es otro banco responde 501 hasta que se implemente la interbancaria.
+- Validaciones, en orden: cuenta origen activa → (interna: destino existe y activa) → tope por operación
+  (10.000.000) → límite diario combinado → saldo disponible. Un rechazo local responde el error del catálogo
+  (`PROHIBIDO` 403 si la cuenta no es del usuario; `CUENTA_INACTIVA`, `LIMITE_EXCEDIDO`, `FONDOS_INSUFICIENTES` 409).
+- **Interna** (`banco_destino` = este banco): una transacción, bloquea ambas cuentas en orden → `COMPLETADA`.
+- **Interbancaria** (doc 02 §4): reserva el importe (`saldo_reservado`, ocupa cupo diario), envía el crédito firmado
+  y responde `COMPLETADA`, `FALLIDA` (el destino la rechazó: reserva liberada, `motivo_rechazo`) o `PENDIENTE`.
+- **Sin respuesta del destino** no se asume nada: consulta `GET /interbancario/creditos/{id}`; si el destino no
+  lo tiene, lo reenvía (es idempotente); si tampoco responde queda `PENDIENTE` con la plata reservada.
+  Un job cada `RECONCILIACION_INTERVALO_SEG` (30 s) la resuelve, con espera creciente entre intentos; tras
+  `RECONCILIACION_MAX_INTENTOS` (5) envíos sin registro en el destino, queda `FALLIDA` y libera la reserva.
+- Respuestas del destino: `200` = procesó; `4xx` con código (salvo 409) = rechazo sin procesar; timeout, red,
+  `5xx`, `409` o respuesta ilegible = ambiguo → se consulta.
 
-## Crédito interbancario recibido (`POST /interbancario/creditos`)
+## Créditos recibidos (`POST /interbancario/creditos`)
 
-Lo llama otro banco, firmado con Ed25519, para acreditar una transferencia que salió de él
-(doc 02, sección 4, paso 2). Se consulta con `GET /interbancario/creditos/{transfer_id}`.
+Lo llama otro banco, firmado. Siempre responde **200** con `ACREDITADO` o `RECHAZADO` + `motivo_rechazo`
+(`CUENTA_NO_EXISTE`, `CUENTA_INACTIVA`). Idempotencia por `(banco_origen, transfer_id)`; mismo id con otros datos →
+`409`. `banco_origen` debe coincidir con `X-Bank-Id`. Importe máximo 10.000.000 (OpenAPI) → si no, `400`.
+El concepto de más de 255 caracteres se recorta en vez de rechazarse.
 
-- Siempre responde **200** con `estado` `ACREDITADO` o `RECHAZADO` + `motivo_rechazo`
-  (`CUENTA_NO_EXISTE`, `CUENTA_INACTIVA`), como indica el OpenAPI. Los rechazos también se guardan.
-- Idempotencia por `(banco_origen, transfer_id)`: un reintento devuelve lo mismo sin acreditar dos
-  veces; el mismo `transfer_id` con otros datos → `409 CONFLICTO_IDEMPOTENCIA`.
-- `banco_origen` del cuerpo debe coincidir con `X-Bank-Id` (quien firma) → si no, `400 SOLICITUD_INVALIDA`.
-- Acredita bajo bloqueo de la cuenta (`FOR UPDATE`) y registra `movimientos` y `eventos_operacion`.
-- Cada banco solo puede consultar sus propios créditos.
+## Retiros de cajero
+
+- **Como emisor** (`POST /cajero/autorizaciones`, doc 03): valida en orden cuenta existe → PIN → activa → tope por
+  retiro (1.500.000) → límite diario → saldo. Siempre `200` con `AUTORIZADO` o `RECHAZADO` (`PIN_INCORRECTO`, etc.).
+  Idempotente por `(banco del cajero, operacion_id)`. El PIN no se guarda en ningún lado.
+- **Cajero propio** (`/cajero/operaciones`, `X-Atm-Key`): tarjeta propia → se resuelve acá, sin red. Tarjeta de otro
+  banco → este backend firma y llama al emisor (la clave privada nunca sale del servidor). Sin respuesta queda
+  `PENDIENTE`: consultar `GET /cajero/operaciones/{id}` antes de entregar efectivo. Nunca se reenvía solo (habría
+  que guardar el PIN). `POST /cajero/pin/validar` existe solo para tarjetas propias.
+
+## Banca personal
+
+- `POST /auth/registro`: cliente nuevo + primera cuenta (saldo 0) + sesión. Si el documento ya es de un titular,
+  `409 DOCUMENTO_REGISTRADO` (nadie puede apropiarse de las cuentas de otro sabiendo su C.I.).
+- Cuentas `CUENTA_CORRIENTE` o `CAJA_AHORRO`, hasta 5 por cliente. Alias `^[a-z0-9._-]{3,30}$`, único en este banco
+  (no viaja a otros bancos: el contrato solo conoce banco_id + número de cuenta).
+- `GET /cuentas/{n}/movimientos`: más nuevo primero, con `direccion` (ENTRANTE/SALIENTE), filtros `tipo`, `desde`,
+  `hasta`, y paginación con `siguiente_cursor`. Los créditos entrantes rechazados no aparecen.
+- `GET /transferencias/resolver-destino?banco=&identificador=`: en este banco acepta número o alias; en otro banco
+  consulta su `GET /cuentas/{n}` firmado.
+
+## Back office (`X-Admin-Key`)
+
+Alta de cuentas (crea el titular si no existe; un saldo inicial queda como movimiento `AJUSTE`), cambio de estado y
+de PIN. `ADMIN_API_KEY` y `ATM_API_KEY` deben ser distintas; vacías, esas rutas responden `503`.
 
 ## Login del frontend (JWT)
 
-Es la API propia de este banco (no es parte del contrato entre bancos). El cliente inicia sesión con
-**documento (C.I.) + contraseña** y recibe un token que manda como `Authorization: Bearer <token>`.
+Documento (C.I.) + contraseña → token `Authorization: Bearer <token>`. Crear usuarios con
+`python -m scripts.crear_usuario <documento>` o, solo en desarrollo, `python -m scripts.cargar_credenciales_prueba`
+(los valores de prueba están como constantes dentro del script).
 
-1. Aplicar el esquema actualizado (tabla `usuarios`) y poner `JWT_SECRET` en `.env`
-   (mínimo 32 caracteres; generar con `python -c "import secrets; print(secrets.token_urlsafe(48))"`).
-2. Crear usuarios: `python -m scripts.crear_usuario <documento>` (pide la contraseña), o, solo en desarrollo,
-   `python -m scripts.cargar_credenciales_prueba` (da login a los titulares de ejemplo y PIN a las cuentas;
-   los valores están como constantes dentro del script).
-3. `POST /auth/login` con `{"documento": "...", "password": "..."}`. En `/docs` usar **Authorize** y pegar el token.
-
-**Sesión e inactividad.** El token identifica una sesión guardada en la tabla `sesiones` (claim `jti`).
-Cada request autenticado renueva su última actividad (expiración deslizante):
-- Sin actividad durante `INACTIVIDAD_SEG` (300 s por defecto) la sesión se cierra → `401 SESION_EXPIRADA`.
-- A los `JWT_MINUTOS` (30) del login se cierra aunque haya actividad (tope absoluto) → `401 SESION_EXPIRADA`.
-- `POST /auth/logout` la cierra; `POST /auth/cambiar-password` cierra las demás sesiones del usuario.
-- Un token de una sesión ya cerrada da `401 NO_AUTENTICADO`.
-El login devuelve `inactividad_seg` para que el frontend pueda mostrar un aviso antes del cierre.
-Si la base ya existía, aplicar `db/migracion_sesiones.sql`.
-
-Detalles: contraseñas y PIN con bcrypt; token HS256 de 30 min (`JWT_MINUTOS`); sin refresh token;
-tras 5 fallos seguidos se bloquea el usuario 15 min (`MAX_INTENTOS_LOGIN`, `BLOQUEO_LOGIN_MIN`); el error es el
-mismo si el usuario no existe o la clave es mala. Para proteger otro endpoint:
-`usuario: Usuario = Depends(usuario_actual)`.
+La sesión se cierra tras `INACTIVIDAD_SEG` (300 s) sin actividad o a los `JWT_MINUTOS` (30) del login →
+`401 SESION_EXPIRADA`. `POST /auth/logout` la cierra; cambiar la contraseña cierra las demás sesiones. Contraseñas
+y PIN con bcrypt; tras 5 fallos seguidos el usuario se bloquea 15 min.
 
 ## Probar una llamada firmada
 
@@ -127,9 +139,10 @@ python -m scripts.cliente_prueba GET /cuentas/1001 --banco BCO1
 
 (En Git Bash anteponer `MSYS_NO_PATHCONV=1`, si no convierte `/cuentas/...` en una ruta de Windows.)
 
-## A acordar con los otros grupos / el BCP
+## Notas de interoperabilidad
 
-- **Cadena canónica en GET:** el cuerpo es vacío y la cadena termina en `\n`. El contrato no lo aclara.
-- **Código para PIN incorrecto:** no está en el catálogo (se usa `PIN_INCORRECTO`, no oficial).
-- **Plan de pruebas, caso 12:** habla de `X-Api-Key`, pero el contrato usa firma Ed25519.
-- **Topes de importe:** no se validan en Pydantic; superarlos debe dar `LIMITE_EXCEDIDO` (409) y no `SOLICITUD_INVALIDA`.
+- **Clave pública:** formato oficial base64 de 32 bytes (doc 02 §1, doc 06). Se acepta también PEM.
+- **Cadena canónica en GET:** cuerpo vacío, la cadena termina en `\n` (igual que BCO3).
+- **`PIN_INCORRECTO`:** oficial desde el 31/10, HTTP 403; en `POST /cajero/autorizaciones` viaja dentro de un 200.
+- **Tope del retiro:** el OpenAPI pone `maximum: 1500000` en el importe de cajero, pero el caso 17 del plan pide
+  `RECHAZADO LIMITE_EXCEDIDO`; se valida como regla de negocio (200 RECHAZADO), no como error de formato.

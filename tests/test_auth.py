@@ -185,7 +185,7 @@ def test_login_con_cuerpo_invalido_es_400():
 def test_transferencias_exige_login():
     r = _cliente().post(
         "/transferencias",
-        json={"cuenta_origen": "1", "banco_destino": "BCO2", "cuenta_destino": "2", "importe": 1},
+        json={"cuenta_origen": "1", "banco_destino": "BCO1", "cuenta_destino": "2", "importe": 1},
         headers={"Idempotency-Key": "k"},
     )
     assert r.status_code == 401

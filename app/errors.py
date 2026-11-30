@@ -13,6 +13,8 @@ HTTP_POR_CODIGO = {
     "CUENTA_INACTIVA": 409,
     "FONDOS_INSUFICIENTES": 409,
     "LIMITE_EXCEDIDO": 409,
+    # Solo cajero. En POST /cajero/autorizaciones viaja como motivo_rechazo dentro de un 200.
+    "PIN_INCORRECTO": 403,
     "BANCO_NO_RECONOCIDO": 400,
     "SOLICITUD_INVALIDA": 400,
     "FIRMA_INVALIDA": 401,
@@ -26,9 +28,35 @@ HTTP_POR_CODIGO = {
     "CREDENCIALES_INVALIDAS": 401,
     "DEMASIADOS_INTENTOS": 429,
     "PROHIBIDO": 403,
-    # No está en el catálogo oficial: a acordar con el BCP simulado (ver schema SQL).
-    "PIN_INCORRECTO": 409,
+    "DOCUMENTO_REGISTRADO": 409,
+    "ALIAS_EN_USO": 409,
+    "CUENTA_YA_EXISTE": 409,
+    "LIMITE_CUENTAS": 409,
+    "CLAVE_API_INVALIDA": 401,
+    "SERVICIO_NO_CONFIGURADO": 503,
+    "BANCO_NO_DISPONIBLE": 504,
 }
+
+# Códigos que se pueden guardar como motivo_rechazo (FK a codigos_error).
+CODIGOS_CATALOGO = {
+    "CUENTA_NO_EXISTE",
+    "CUENTA_INACTIVA",
+    "PIN_INCORRECTO",
+    "FONDOS_INSUFICIENTES",
+    "LIMITE_EXCEDIDO",
+    "BANCO_NO_RECONOCIDO",
+    "SOLICITUD_INVALIDA",
+    "FIRMA_INVALIDA",
+    "TIMESTAMP_FUERA_DE_RANGO",
+    "CONFLICTO_IDEMPOTENCIA",
+    "NO_ENCONTRADO",
+    "ERROR_INTERNO",
+}
+
+
+def codigo_catalogo(codigo: str | None) -> str | None:
+    """El motivo que manda otro banco, solo si existe en nuestro catálogo (si no, None)."""
+    return codigo if codigo in CODIGOS_CATALOGO else None
 
 
 class ApiError(Exception):

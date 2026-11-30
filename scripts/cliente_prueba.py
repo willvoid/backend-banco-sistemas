@@ -24,7 +24,7 @@ def main() -> None:
     ap.add_argument("metodo")
     ap.add_argument("ruta")
     ap.add_argument("--cuerpo", default="", help="JSON tal cual se enviará")
-    ap.add_argument("--banco", default="BCO1", help="X-Bank-Id con el que se firma")
+    ap.add_argument("--banco", default="BCO2", help="X-Bank-Id con el que se firma")
     ap.add_argument("--url", default="http://127.0.0.1:8001")
     ap.add_argument("--clave", default="keys/privada.pem")
     a = ap.parse_args()

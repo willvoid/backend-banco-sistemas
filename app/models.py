@@ -58,6 +58,8 @@ class Titular(Base):
     id: Mapped[int] = mapped_column(U64, primary_key=True, autoincrement=True)
     nombre: Mapped[str] = mapped_column(String(150))
     documento: Mapped[str] = mapped_column(String(30), unique=True)
+    email: Mapped[str | None] = mapped_column(String(150))
+    telefono: Mapped[str | None] = mapped_column(String(30))
     creado_en: Mapped[datetime] = _ahora()
 
 
@@ -94,6 +96,8 @@ class Cuenta(Base):
     id: Mapped[int] = mapped_column(U64, primary_key=True, autoincrement=True)
     numero_cuenta: Mapped[str] = mapped_column(String(30), unique=True)
     titular_id: Mapped[int] = mapped_column(ForeignKey("titulares.id"))
+    tipo: Mapped[str] = mapped_column(String(16), default="CUENTA_CORRIENTE")  # o CAJA_AHORRO
+    alias: Mapped[str | None] = mapped_column(String(30), unique=True)
     saldo: Mapped[int] = mapped_column(U64, default=0)
     saldo_reservado: Mapped[int] = mapped_column(U64, default=0)
     estado: Mapped[str] = mapped_column(String(10), default="ACTIVA")  # ACTIVA | BLOQUEADA | CERRADA
@@ -212,7 +216,7 @@ class RetiroCajero(Base):
     __tablename__ = "retiros_cajero"
     id: Mapped[int] = mapped_column(U64, primary_key=True, autoincrement=True)
     operacion_id: Mapped[str] = mapped_column(String(36), unique=True)
-    sesion_id: Mapped[int] = mapped_column(ForeignKey("sesiones_cajero.id"))
+    sesion_id: Mapped[int | None] = mapped_column(ForeignKey("sesiones_cajero.id"))
     banco_cuenta: Mapped[str] = mapped_column(ForeignKey("bancos.banco_id"))
     numero_cuenta: Mapped[str] = mapped_column(String(30))
     importe: Mapped[int] = mapped_column(U64)
