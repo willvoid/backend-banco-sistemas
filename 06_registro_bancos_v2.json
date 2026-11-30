@@ -19,13 +19,13 @@
     {
       "banco_id": "BCO3",
       "nombre": "Sudameris",
-      "url_base": "<URL base de la API>",
+      "url_base": "http://172.16.7.33:8080",
       "clave_publica": "ZsBaknXrh2+J1UbR3nJAGLEah1YfLwXb6qIklkRo9Lc="
     },
     {
       "banco_id": "BCO4",
       "nombre": "Malo Bank",
-      "url_base": "http://10.217.96.201:8080",
+      "url_base": "http://172.16.5.39:8080",
       "clave_publica": "y4saWQtq3iLVMPna+tWZUDSGdf50z7537M6EVIf7Qpo="
     }
   ]
