@@ -1,4 +1,4 @@
-"""Transferencia interbancaria saliente (este banco BCO1 como origen) con el destino simulado.
+"""Transferencia interbancaria saliente (este banco BCO2 como origen) con el destino simulado.
 
 Casos 6 a 11 del plan de pruebas, más reconciliación. Ana (titular 1) tiene la 1001 con
 5.000.000; Carla (titular 3) la 1003 con 50.000.000.
@@ -27,7 +27,7 @@ CREDITOS = "/interbancario/creditos"
 ACREDITADO = (200, {"transfer_id": "x", "estado": "ACREDITADO"})
 
 
-def _sol(origen="1001", importe=150_000, banco="BCO2", destino="2001"):
+def _sol(origen="1001", importe=150_000, banco="BCO1", destino="2001"):
     return SolicitudTransferencia(cuenta_origen=origen, banco_destino=banco, cuenta_destino=destino, importe=importe)
 
 
@@ -61,7 +61,7 @@ def test_caso6_exitosa_debita_en_origen(S, remoto):
     assert _tipos_movimiento(S) == ["RESERVA", "DEBITO_RESERVA"]
     metodo, ruta, cuerpo = remoto.llamadas[0]
     assert cuerpo == {
-        "transfer_id": t.transfer_id, "cuenta_destino": "2001", "banco_origen": "BCO1",
+        "transfer_id": t.transfer_id, "cuenta_destino": "2001", "banco_origen": "BCO2",
         "cuenta_origen": "1001", "importe": 150_000, "moneda": "PYG", "concepto": None,
     }
 
@@ -231,7 +231,7 @@ def cliente(S):
 def test_endpoints_crear_consultar_y_reconciliar(S, remoto, cliente):
     remoto.cargar("POST", CREDITOS, TIMEOUT)
     remoto.cargar("GET", CREDITOS, TIMEOUT, (200, {"estado": "ACREDITADO"}))
-    cuerpo = {"cuenta_origen": "1001", "banco_destino": "BCO2", "cuenta_destino": "2001", "importe": 1000, "concepto": "pago"}
+    cuerpo = {"cuenta_origen": "1001", "banco_destino": "BCO1", "cuenta_destino": "2001", "importe": 1000, "concepto": "pago"}
     r = cliente.post("/transferencias", json=cuerpo, headers={"Idempotency-Key": "k1"})
     assert r.status_code == 200 and r.json()["estado"] == "PENDIENTE", r.text
     tid = r.json()["transfer_id"]

@@ -35,7 +35,7 @@ def cliente(S, monkeypatch):
     app.dependency_overrides.clear()
 
 
-def _op(banco="BCO1", numero="1001", importe=100_000, pin="1234", operacion_id=None):
+def _op(banco="BCO2", numero="1001", importe=100_000, pin="1234", operacion_id=None):
     return {"operacion_id": str(operacion_id or uuid.uuid4()), "banco_cuenta": banco, "numero_cuenta": numero,
             "pin": pin, "importe": importe, "moneda": "PYG"}
 
@@ -74,8 +74,8 @@ def test_validar_pin(cliente):
 
 
 def test_consultar_cuenta_propia_muestra_saldo(cliente):
-    r = cliente.get("/cajero/cuentas/1001", params={"banco_cuenta": "BCO1"}, headers=ATM)
-    assert r.json() == {"banco_id": "BCO1", "numero_cuenta": "1001", "titular": "Ana Pérez", "estado": "ACTIVA",
+    r = cliente.get("/cajero/cuentas/1001", params={"banco_cuenta": "BCO2"}, headers=ATM)
+    assert r.json() == {"banco_id": "BCO2", "numero_cuenta": "1001", "titular": "Ana Pérez", "estado": "ACTIVA",
                         "tipo": "CUENTA_CORRIENTE", "saldo": 5_000_000}
 
 
@@ -92,10 +92,10 @@ def test_retiro_con_tarjeta_propia(cliente, S, remoto):
 # --- Cajero con tarjeta de otro banco ----------------------------------------------------------
 def test_tarjeta_ajena_autorizada_por_el_emisor(cliente, S, remoto):
     remoto.cargar("POST", AUTORIZACIONES, (200, {"estado": "AUTORIZADO"}))
-    r = cliente.post("/cajero/operaciones", json=_op(banco="BCO2", numero="2001"), headers=ATM)
+    r = cliente.post("/cajero/operaciones", json=_op(banco="BCO1", numero="2001"), headers=ATM)
     assert r.json()["estado"] == "AUTORIZADO"
     metodo, ruta, cuerpo = remoto.llamadas[0]
-    assert (metodo, ruta, cuerpo["pin"], cuerpo["banco_cuenta"]) == ("POST", AUTORIZACIONES, "1234", "BCO2")
+    assert (metodo, ruta, cuerpo["pin"], cuerpo["banco_cuenta"]) == ("POST", AUTORIZACIONES, "1234", "BCO1")
     assert _saldo(S, "1001") == 5_000_000  # nunca se toca una cuenta propia
     with S() as db:
         retiro = db.scalar(select(RetiroCajero))
@@ -104,21 +104,21 @@ def test_tarjeta_ajena_autorizada_por_el_emisor(cliente, S, remoto):
 
 def test_tarjeta_ajena_pin_incorrecto(cliente, remoto):
     remoto.cargar("POST", AUTORIZACIONES, (200, {"estado": "RECHAZADO", "motivo_rechazo": "PIN_INCORRECTO"}))
-    r = cliente.post("/cajero/operaciones", json=_op(banco="BCO2", numero="2001"), headers=ATM)
+    r = cliente.post("/cajero/operaciones", json=_op(banco="BCO1", numero="2001"), headers=ATM)
     assert (r.json()["estado"], r.json()["motivo_rechazo"]) == ("RECHAZADO", "PIN_INCORRECTO")
 
 
 def test_tarjeta_ajena_timeout_consulta_al_emisor(cliente, remoto):
     remoto.cargar("POST", AUTORIZACIONES, TIMEOUT)
     remoto.cargar("GET", AUTORIZACIONES, (200, {"estado": "AUTORIZADO"}))
-    r = cliente.post("/cajero/operaciones", json=_op(banco="BCO2", numero="2001"), headers=ATM)
+    r = cliente.post("/cajero/operaciones", json=_op(banco="BCO1", numero="2001"), headers=ATM)
     assert r.json()["estado"] == "AUTORIZADO"
 
 
 def test_tarjeta_ajena_sin_respuesta_queda_pendiente_y_se_consulta_despues(cliente, remoto):
     remoto.cargar("POST", AUTORIZACIONES, TIMEOUT)
     remoto.cargar("GET", AUTORIZACIONES, TIMEOUT, (200, {"estado": "AUTORIZADO"}))
-    op = _op(banco="BCO2", numero="2001")
+    op = _op(banco="BCO1", numero="2001")
     r = cliente.post("/cajero/operaciones", json=op, headers=ATM)
     assert r.json()["estado"] == "PENDIENTE"  # nunca RECHAZADO: no se sabe el resultado
     r = cliente.get(f"/cajero/operaciones/{op['operacion_id']}", headers=ATM)
@@ -128,7 +128,7 @@ def test_tarjeta_ajena_sin_respuesta_queda_pendiente_y_se_consulta_despues(clien
 
 def test_tarjeta_ajena_reintento_no_vuelve_a_llamar(cliente, remoto):
     remoto.cargar("POST", AUTORIZACIONES, (200, {"estado": "AUTORIZADO"}))
-    op = _op(banco="BCO2", numero="2001")
+    op = _op(banco="BCO1", numero="2001")
     cliente.post("/cajero/operaciones", json=op, headers=ATM)
     assert cliente.post("/cajero/operaciones", json=op, headers=ATM).json()["estado"] == "AUTORIZADO"
     assert remoto.contar("POST", AUTORIZACIONES) == 1
@@ -137,8 +137,8 @@ def test_tarjeta_ajena_reintento_no_vuelve_a_llamar(cliente, remoto):
 
 
 def test_consultar_cuenta_ajena_sin_saldo(cliente, remoto):
-    remoto.cargar("GET", "/cuentas/2001", (200, {"banco_id": "BCO2", "numero_cuenta": "2001", "estado": "ACTIVA"}))
-    r = cliente.get("/cajero/cuentas/2001", params={"banco_cuenta": "BCO2"}, headers=ATM)
+    remoto.cargar("GET", "/cuentas/2001", (200, {"banco_id": "BCO1", "numero_cuenta": "2001", "estado": "ACTIVA"}))
+    r = cliente.get("/cajero/cuentas/2001", params={"banco_cuenta": "BCO1"}, headers=ATM)
     assert r.json()["saldo"] is None and r.json()["estado"] == "ACTIVA"
 
 

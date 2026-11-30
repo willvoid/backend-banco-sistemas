@@ -103,10 +103,10 @@ def test_alias(cliente):
 # --- Bancos y destino ---------------------------------------------------------------------------
 def test_bancos_con_el_propio_primero(cliente, S):
     with S() as db:
-        db.execute(update(Banco).where(Banco.banco_id == "BCO1").values(nombre="Banco Familiar"))
+        db.execute(update(Banco).where(Banco.banco_id == "BCO2").values(nombre="Banco Familiar"))
         db.commit()
     r = cliente.get("/bancos")
-    assert [b["banco_id"] for b in r.json()] == ["BCO1", "BCO2", "BCO3", "BCO4"]
+    assert [b["banco_id"] for b in r.json()] == ["BCO2", "BCO1", "BCO3", "BCO4"]
     assert r.json()[0]["nombre"] == "Banco Familiar"
 
 
@@ -116,26 +116,26 @@ def test_resolver_destino_local_por_alias_y_numero(cliente, S):
         db.commit()
     c = cliente.como(1)
     for ident in ("bruno", "1002"):
-        r = c.get("/transferencias/resolver-destino", params={"banco": "BCO1", "identificador": ident})
-        assert r.json() == {"banco": "BCO1", "numero_cuenta": "1002", "titular": "Bruno Gómez", "activa": True}
-    r = c.get("/transferencias/resolver-destino", params={"banco": "BCO1", "identificador": "nadie"})
+        r = c.get("/transferencias/resolver-destino", params={"banco": "BCO2", "identificador": ident})
+        assert r.json() == {"banco": "BCO2", "numero_cuenta": "1002", "titular": "Bruno Gómez", "activa": True}
+    r = c.get("/transferencias/resolver-destino", params={"banco": "BCO2", "identificador": "nadie"})
     assert r.status_code == 404
 
 
 def test_resolver_destino_remoto(cliente, remoto):
-    remoto.cargar("GET", "/cuentas/2001", (200, {"banco_id": "BCO2", "numero_cuenta": "2001", "estado": "ACTIVA", "titular": "Carlos"}))
+    remoto.cargar("GET", "/cuentas/2001", (200, {"banco_id": "BCO1", "numero_cuenta": "2001", "estado": "ACTIVA", "titular": "Carlos"}))
     remoto.cargar("GET", "/cuentas/2999", (404, {"error": "CUENTA_NO_EXISTE", "mensaje": "no existe"}))
     c = cliente.como(1)
-    r = c.get("/transferencias/resolver-destino", params={"banco": "BCO2", "identificador": "2001"})
-    assert r.json() == {"banco": "BCO2", "numero_cuenta": "2001", "titular": "Carlos", "activa": True}
-    r = c.get("/transferencias/resolver-destino", params={"banco": "BCO2", "identificador": "2999"})
+    r = c.get("/transferencias/resolver-destino", params={"banco": "BCO1", "identificador": "2001"})
+    assert r.json() == {"banco": "BCO1", "numero_cuenta": "2001", "titular": "Carlos", "activa": True}
+    r = c.get("/transferencias/resolver-destino", params={"banco": "BCO1", "identificador": "2999"})
     assert r.status_code == 404 and r.json()["error"] == "CUENTA_NO_EXISTE"
-    r = c.get("/transferencias/resolver-destino", params={"banco": "BCO2", "identificador": "un alias"})
+    r = c.get("/transferencias/resolver-destino", params={"banco": "BCO1", "identificador": "un alias"})
     assert r.status_code == 400
 
 
 def test_resolver_destino_sin_respuesta_es_504(cliente, remoto):
-    r = cliente.como(1).get("/transferencias/resolver-destino", params={"banco": "BCO2", "identificador": "2001"})
+    r = cliente.como(1).get("/transferencias/resolver-destino", params={"banco": "BCO1", "identificador": "2001"})
     assert r.status_code == 504 and r.json()["error"] == "BANCO_NO_DISPONIBLE"
 
 
@@ -144,11 +144,11 @@ def _cargar_historial(S):
     with S() as db:
         db.execute(update(Cuenta).values(pin_hash=hash_secreto("1234")))
         db.commit()
-        transferir(db, 1, SolicitudTransferencia(cuenta_origen="1001", banco_destino="BCO1", cuenta_destino="1002", importe=1000, concepto="almuerzo"), "k1")
-        transferir(db, 2, SolicitudTransferencia(cuenta_origen="1002", banco_destino="BCO1", cuenta_destino="1001", importe=500), "k2")
-        acreditar(db, "BCO2", SolicitudCredito(transfer_id=uuid.uuid4(), cuenta_destino="1001", banco_origen="BCO2", cuenta_origen="2001", importe=7000, moneda="PYG"))
-        acreditar(db, "BCO2", SolicitudCredito(transfer_id=uuid.uuid4(), cuenta_destino="1004", banco_origen="BCO2", cuenta_origen="2001", importe=9, moneda="PYG"))
-        autorizar_retiro(db, "BCO3", SolicitudAutorizacionCajero(operacion_id=uuid.uuid4(), banco_cuenta="BCO1", numero_cuenta="1001", pin="1234", importe=20000))
+        transferir(db, 1, SolicitudTransferencia(cuenta_origen="1001", banco_destino="BCO2", cuenta_destino="1002", importe=1000, concepto="almuerzo"), "k1")
+        transferir(db, 2, SolicitudTransferencia(cuenta_origen="1002", banco_destino="BCO2", cuenta_destino="1001", importe=500), "k2")
+        acreditar(db, "BCO1", SolicitudCredito(transfer_id=uuid.uuid4(), cuenta_destino="1001", banco_origen="BCO1", cuenta_origen="2001", importe=7000, moneda="PYG"))
+        acreditar(db, "BCO1", SolicitudCredito(transfer_id=uuid.uuid4(), cuenta_destino="1004", banco_origen="BCO1", cuenta_origen="2001", importe=9, moneda="PYG"))
+        autorizar_retiro(db, "BCO3", SolicitudAutorizacionCajero(operacion_id=uuid.uuid4(), banco_cuenta="BCO2", numero_cuenta="1001", pin="1234", importe=20000))
 
 
 def test_movimientos_con_direccion(cliente, S):

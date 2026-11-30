@@ -1,6 +1,6 @@
 """Crédito interbancario (este banco como destino) contra MySQL; ver tests/conftest.py.
 
-Este banco es BCO1. Los créditos llegan "desde" BCO2/BCO3.
+Este banco es BCO2. Los créditos llegan "desde" BCO1/BCO3.
 Saldos de ejemplo: 1002 = 1.000.000; 1004 bloqueada; 1005 cerrada.
 """
 
@@ -24,7 +24,7 @@ from app.services.creditos import acreditar
 from tests.conftest import en_paralelo
 
 
-def _sol(cuenta_destino="1002", importe=150_000, banco_origen="BCO2", transfer_id=None, **kw):
+def _sol(cuenta_destino="1002", importe=150_000, banco_origen="BCO1", transfer_id=None, **kw):
     return SolicitudCredito(
         transfer_id=transfer_id or uuid.uuid4(),
         cuenta_destino=cuenta_destino,
@@ -104,7 +104,7 @@ def test_caso13_mismo_transfer_id_con_otro_importe_es_conflicto(S):
 
 def test_mismo_transfer_id_desde_otro_banco_es_otro_credito(S):
     tid = uuid.uuid4()
-    _acreditar(S, _sol(transfer_id=tid, banco_origen="BCO2"))
+    _acreditar(S, _sol(transfer_id=tid, banco_origen="BCO1"))
     _acreditar(S, _sol(transfer_id=tid, banco_origen="BCO3"))
     assert _saldo(S, "1002") == 1_300_000
 
@@ -125,28 +125,28 @@ def test_creditos_distintos_en_paralelo_a_la_misma_cuenta(S):
 # --- Validaciones del llamador ----------------------------------------------------------------------
 def test_banco_origen_distinto_al_que_firma_se_rechaza(S):
     with pytest.raises(ApiError) as e:
-        _acreditar(S, _sol(banco_origen="BCO3"), llamador="BCO2")
+        _acreditar(S, _sol(banco_origen="BCO3"), llamador="BCO1")
     assert e.value.error == "SOLICITUD_INVALIDA"
     assert _contar(S, CreditoInterbancario) == 0
 
 
 def test_credito_desde_el_propio_banco_se_rechaza(S):
     with pytest.raises(ApiError) as e:
-        _acreditar(S, _sol(banco_origen="BCO1"))
+        _acreditar(S, _sol(banco_origen="BCO2"))
     assert e.value.error == "SOLICITUD_INVALIDA"
 
 
 # --- Por HTTP, con firma Ed25519 real ------------------------------------------------------------------
 @pytest.fixture
 def http(S):
-    """Cliente HTTP contra banco_test y claves registradas para BCO2 (formato oficial base64)
+    """Cliente HTTP contra banco_test y claves registradas para BCO1 (formato oficial base64)
     y BCO3 (PEM, que también se acepta)."""
-    claves = {b: Ed25519PrivateKey.generate() for b in ("BCO2", "BCO3")}
+    claves = {b: Ed25519PrivateKey.generate() for b in ("BCO1", "BCO3")}
     with S() as db:
         pem = claves["BCO3"].public_key().public_bytes(
             serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
         )
-        registradas = {"BCO2": publica_base64(claves["BCO2"]), "BCO3": pem.decode()}
+        registradas = {"BCO1": publica_base64(claves["BCO1"]), "BCO3": pem.decode()}
         for banco, clave in registradas.items():
             db.execute(update(Banco).where(Banco.banco_id == banco).values(clave_publica_pem=clave))
         db.commit()
@@ -158,7 +158,7 @@ def http(S):
     app.dependency_overrides[get_db] = db
     cliente = TestClient(app, raise_server_exceptions=False)
 
-    def llamar(metodo, ruta, cuerpo=None, banco="BCO2", alterar=None):
+    def llamar(metodo, ruta, cuerpo=None, banco="BCO1", alterar=None):
         texto = json.dumps(cuerpo, separators=(",", ":")) if cuerpo is not None else ""
         clave_idem = cuerpo["transfer_id"] if cuerpo else str(uuid.uuid4())
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -182,7 +182,7 @@ def _cuerpo(**kw):
     datos = {
         "transfer_id": str(uuid.uuid4()),
         "cuenta_destino": "1002",
-        "banco_origen": "BCO2",
+        "banco_origen": "BCO1",
         "cuenta_origen": "2001",
         "importe": 150000,
         "moneda": "PYG",
@@ -256,7 +256,7 @@ def test_http_caso12_sin_firma_no_acredita(S, http):
     cliente = TestClient(app, raise_server_exceptions=False)
     cuerpo = _cuerpo()
     r = cliente.post("/interbancario/creditos", json=cuerpo, headers={
-        "X-Bank-Id": "BCO2",
+        "X-Bank-Id": "BCO1",
         "X-Timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "X-Idempotency-Key": cuerpo["transfer_id"],
     })

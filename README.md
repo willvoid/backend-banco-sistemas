@@ -60,7 +60,7 @@ db/                  schema_banco_familiar.sql y migraciones
 | Cajero propio (`X-Atm-Key`) | `POST/GET /cajero/operaciones`, `POST /cajero/pin/validar`, `GET /cajero/cuentas/{n}` | hecho |
 | Back office (`X-Admin-Key`) | `POST /admin/cuentas`, `GET /admin/cuentas/{n}`, `PATCH /admin/cuentas/{n}/estado`, `PATCH /admin/cuentas/{n}/pin` | hecho |
 
-Verificado de punta a punta con dos instancias reales (BCO1 y BCO2) con claves en el formato del doc 06:
+Verificado de punta a punta con dos instancias reales (BCO2 y BCO1) con claves en el formato del doc 06:
 transferencias en ambos sentidos, retiros con tarjeta de otro banco, rechazos, firma inválida y un banco
 caído que se recupera (la transferencia queda PENDIENTE y el job la completa sola).
 
@@ -70,7 +70,7 @@ Requiere `Authorization: Bearer <token>` y el header `Idempotency-Key` (un UUID 
 que el usuario confirma; los reintentos de esa misma operación usan la misma clave).
 
 ```json
-{"cuenta_origen": "1001", "banco_destino": "BCO2", "cuenta_destino": "2001", "importe": 150000, "concepto": "opcional"}
+{"cuenta_origen": "1001", "banco_destino": "BCO1", "cuenta_destino": "2001", "importe": 150000, "concepto": "opcional"}
 ```
 
 - Validaciones, en orden: cuenta origen activa → (interna: destino existe y activa) → tope por operación
@@ -131,10 +131,10 @@ y PIN con bcrypt; tras 5 fallos seguidos el usuario se bloquea 15 min.
 
 ## Probar una llamada firmada
 
-Cargar la clave pública en la fila del banco que vas a simular (ej. `BCO2`) y:
+Cargar la clave pública en la fila del banco que vas a simular (ej. `BCO1`) y:
 
 ```powershell
-python -m scripts.cliente_prueba GET /cuentas/1001 --banco BCO2
+python -m scripts.cliente_prueba GET /cuentas/1001 --banco BCO1
 ```
 
 (En Git Bash anteponer `MSYS_NO_PATHCONV=1`, si no convierte `/cuentas/...` en una ruta de Windows.)

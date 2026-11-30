@@ -8,7 +8,7 @@ from sqlalchemy.engine import URL
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    banco_id: str = "BCO1"
+    banco_id: str = "BCO2"
     private_key_path: Path = Path("keys/privada.pem")
     ventana_firma_seg: int = 300
     timeout_otros_bancos_seg: float = 5.0

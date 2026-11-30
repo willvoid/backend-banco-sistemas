@@ -394,13 +394,13 @@ INSERT INTO codigos_error (codigo, http_status, descripcion, es_oficial) VALUES
 
 -- Reemplazar URLs y claves por las acordadas entre los 4 grupos.
 INSERT INTO bancos (banco_id, nombre, url_base, clave_publica_pem) VALUES
- ('BCO1', 'Banco 1', 'http://localhost:8001', 'PEGAR_CLAVE_PUBLICA_BCO1'),
- ('BCO2', 'Banco 2', 'http://localhost:8002', 'PEGAR_CLAVE_PUBLICA_BCO2'),
+ ('BCO1', 'Banco 1', 'http://localhost:8002', 'PEGAR_CLAVE_PUBLICA_BCO1'),
+ ('BCO2', 'Banco Familiar', 'http://localhost:8001', 'PEGAR_CLAVE_PUBLICA_BCO2'),
  ('BCO3', 'Banco 3', 'http://localhost:8003', 'PEGAR_CLAVE_PUBLICA_BCO3'),
  ('BCO4', 'Banco 4', 'http://localhost:8004', 'PEGAR_CLAVE_PUBLICA_BCO4');
 
 -- Cambiar por el banco_id de este grupo.
-INSERT INTO config_banco (banco_id) VALUES ('BCO1');
+INSERT INTO config_banco (banco_id) VALUES ('BCO2');
 
 -- Cuentas de prueba para el plan del doc 04. Los pin_hash los carga la
 -- aplicación con bcrypt/argon2; aquí quedan en NULL.

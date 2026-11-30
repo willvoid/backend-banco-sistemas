@@ -20,7 +20,7 @@ from tests.conftest import en_paralelo
 ANA, BRUNO, CARLA = 1, 2, 3
 
 
-def _sol(origen, destino, importe, banco="BCO1"):
+def _sol(origen, destino, importe, banco="BCO2"):
     return SolicitudTransferencia(
         cuenta_origen=origen, banco_destino=banco, cuenta_destino=destino, importe=importe
     )
@@ -177,7 +177,7 @@ def test_endpoint_devuelve_la_transferencia(S):
     app.dependency_overrides[usuario_actual] = lambda: Usuario(id=1, titular_id=ANA)
     try:
         cliente = TestClient(app, raise_server_exceptions=False)
-        cuerpo = {"cuenta_origen": "1001", "banco_destino": "BCO1", "cuenta_destino": "1002", "importe": 1234}
+        cuerpo = {"cuenta_origen": "1001", "banco_destino": "BCO2", "cuenta_destino": "1002", "importe": 1234}
         r = cliente.post("/transferencias", json=cuerpo, headers={"Idempotency-Key": "k-1"})
         assert r.status_code == 200, r.text
         assert r.json()["estado"] == "COMPLETADA" and r.json()["importe"] == 1234

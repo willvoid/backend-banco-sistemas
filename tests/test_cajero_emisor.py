@@ -1,4 +1,4 @@
-"""POST /cajero/autorizaciones: este banco (BCO1) como emisor. Casos 15-19 del plan de pruebas.
+"""POST /cajero/autorizaciones: este banco (BCO2) como emisor. Casos 15-19 del plan de pruebas.
 
 Saldos de ejemplo: 1001 = 5.000.000 (Ana), 1002 = 1.000.000, 1003 = 50.000.000,
 1004 bloqueada, 1005 cerrada. El PIN de todas se fija en 1234.
@@ -26,13 +26,13 @@ def S(S):
     return S
 
 
-def _sol(numero="1001", importe=300_000, pin="1234", operacion_id=None, banco="BCO1"):
+def _sol(numero="1001", importe=300_000, pin="1234", operacion_id=None, banco="BCO2"):
     return SolicitudAutorizacionCajero(
         operacion_id=operacion_id or uuid.uuid4(), banco_cuenta=banco, numero_cuenta=numero, pin=pin, importe=importe
     )
 
 
-def _retirar(S, sol, cajero="BCO2"):
+def _retirar(S, sol, cajero="BCO1"):
     with S() as db:
         return autorizar_retiro(db, cajero, sol)
 
@@ -44,7 +44,7 @@ def _saldo(S, numero):
 
 def test_caso15_retiro_desde_cajero_de_otro_banco(S):
     a = _retirar(S, _sol())
-    assert a.estado == "AUTORIZADO" and a.banco_cajero == "BCO2"
+    assert a.estado == "AUTORIZADO" and a.banco_cajero == "BCO1"
     assert _saldo(S, "1001") == 4_700_000
     with S() as db:
         mov = db.scalar(select(Movimiento))
@@ -73,7 +73,7 @@ def test_caso17_importe_mayor_al_limite_de_retiro(S):
 
 def test_caso18_limite_diario_combinado_tras_una_transferencia(S):
     with S() as db:
-        transferir(db, 3, SolicitudTransferencia(cuenta_origen="1003", banco_destino="BCO1", cuenta_destino="1001", importe=9_000_000), "k")
+        transferir(db, 3, SolicitudTransferencia(cuenta_origen="1003", banco_destino="BCO2", cuenta_destino="1001", importe=9_000_000), "k")
     a = _retirar(S, _sol(numero="1003", importe=1_000_001))
     assert (a.estado, a.motivo_rechazo) == ("RECHAZADO", "LIMITE_EXCEDIDO")
     assert _retirar(S, _sol(numero="1003", importe=1_000_000)).estado == "AUTORIZADO"

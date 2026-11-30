@@ -20,7 +20,7 @@ def test_caso12_sin_firma_es_401_firma_invalida():
     for ruta in ("/cuentas/1001", "/interbancario/creditos/3fa85f64-5717-4562-b3fc-2c963f66afa6"):
         r = _cliente().get(ruta)
         assert r.status_code == 401 and r.json()["error"] == "FIRMA_INVALIDA"
-    r = _cliente().post("/interbancario/creditos", json={}, headers={"X-Bank-Id": "BCO2"})
+    r = _cliente().post("/interbancario/creditos", json={}, headers={"X-Bank-Id": "BCO1"})
     assert r.status_code == 401 and r.json()["error"] == "FIRMA_INVALIDA"
 
 
