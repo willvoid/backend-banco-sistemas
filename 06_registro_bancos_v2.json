@@ -13,7 +13,7 @@
     {
       "banco_id": "BCO2",
       "nombre": "Familiar",
-      "url_base": "<URL base de la API>",
+      "url_base": "http://172.16.4.36:8001",
       "clave_publica": "gwWrEzBLycYr5aHjzCTAJtTBSCbbA/3D8NVB0+MarSw="
     },
     {
