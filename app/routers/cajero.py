@@ -1,16 +1,21 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import Llamador, verificar_firma
-from app.errors import ApiError
 from app.models import AutorizacionCajero
 from app.schemas import AutorizacionCajeroOut, SolicitudAutorizacionCajero
+from app.services.cajero import autorizar_retiro, consultar_autorizacion
 
 router = APIRouter(prefix="/cajero", tags=["Cajero"])
+
+
+def _salida(a: AutorizacionCajero) -> AutorizacionCajeroOut:
+    return AutorizacionCajeroOut(
+        operacion_id=a.operacion_id, estado=a.estado, motivo_rechazo=a.motivo_rechazo, fecha_hora=a.fecha_hora
+    )
 
 
 @router.post("/autorizaciones", response_model=AutorizacionCajeroOut)
@@ -19,38 +24,20 @@ def crear_autorizacion(
     llamador: Llamador = Depends(verificar_firma),
     db: Session = Depends(get_db),
 ):
-    """Autoriza y debita un retiro de cajero (doc 03, sección 2).
+    """Autoriza y debita un retiro sobre una cuenta de este banco (doc 03, sección 2).
 
-    TODO:
-      1. Idempotencia por (llamador.banco_id, operacion_id). El request_hash se calcula
-         con hash_solicitud() SIN el campo pin.
-      2. Validar en orden: cuenta existe en este banco, PIN (contra pin_hash), cuenta
-         ACTIVA, tope de retiro, límite diario combinado, saldo suficiente.
-      3. Si todo es correcto, débito atómico (FOR UPDATE) + consumo_diario + movimiento
-         y responder AUTORIZADO; si no, RECHAZADO con el código del catálogo.
-      4. Nunca registrar el PIN en logs, eventos ni base de datos.
+    Responde 200 con AUTORIZADO, o RECHAZADO + motivo_rechazo (CUENTA_NO_EXISTE,
+    PIN_INCORRECTO, CUENTA_INACTIVA, LIMITE_EXCEDIDO, FONDOS_INSUFICIENTES). Repetir la misma
+    operacion_id devuelve el mismo resultado sin debitar dos veces. El PIN nunca se guarda.
     """
-    raise ApiError("ERROR_INTERNO", "Pendiente de implementar", 501)
+    return _salida(autorizar_retiro(db, llamador.banco_id, datos))
 
 
 @router.get("/autorizaciones/{operacion_id}", response_model=AutorizacionCajeroOut)
-def consultar_autorizacion(
+def consultar(
     operacion_id: UUID,
     llamador: Llamador = Depends(verificar_firma),
     db: Session = Depends(get_db),
 ):
     """Estado de una autorización ya solicitada. Cada banco-cajero solo ve las suyas."""
-    aut = db.scalar(
-        select(AutorizacionCajero).where(
-            AutorizacionCajero.banco_cajero == llamador.banco_id,
-            AutorizacionCajero.operacion_id == str(operacion_id),
-        )
-    )
-    if aut is None:
-        raise ApiError("NO_ENCONTRADO", "No hay registro de esa operacion_id")
-    return AutorizacionCajeroOut(
-        operacion_id=operacion_id,
-        estado=aut.estado,
-        motivo_rechazo=aut.motivo_rechazo,
-        fecha_hora=aut.fecha_hora,
-    )
+    return _salida(consultar_autorizacion(db, llamador.banco_id, str(operacion_id)))

@@ -11,6 +11,7 @@ import os
 import threading
 from pathlib import Path
 
+import httpx
 import pymysql
 import pytest
 from pymysql.constants import CLIENT
@@ -88,3 +89,43 @@ def en_paralelo(funciones):
     for h in hilos:
         h.join(30)
     return resultados
+
+
+# --- Otro banco simulado ------------------------------------------------------------------------
+class RemotoFalso:
+    """Reemplaza las llamadas firmadas a otros bancos (app.services.remoto.llamar_banco).
+
+    Se le cargan respuestas por (método, comienzo de ruta); cada llamada consume la primera de
+    la fila y la última se repite. Una respuesta puede ser (status, json) o una excepción.
+    """
+
+    def __init__(self):
+        self.respuestas = {}
+        self.llamadas = []
+
+    def cargar(self, metodo, ruta, *respuestas):
+        self.respuestas[(metodo, ruta)] = list(respuestas)
+
+    def __call__(self, banco, metodo, ruta, cuerpo=None, idempotency_key=None):
+        self.llamadas.append((metodo, ruta, cuerpo))
+        for (m, prefijo), fila in self.respuestas.items():
+            if m == metodo and ruta.startswith(prefijo):
+                r = fila.pop(0) if len(fila) > 1 else fila[0]
+                if isinstance(r, Exception):
+                    raise r
+                status, datos = r
+                return httpx.Response(status, json=datos, request=httpx.Request(metodo, banco.url_base + ruta))
+        raise httpx.ConnectError("sin respuesta cargada para " + ruta)
+
+    def contar(self, metodo, ruta):
+        return sum(1 for m, r, _ in self.llamadas if m == metodo and r.startswith(ruta))
+
+
+@pytest.fixture
+def remoto(monkeypatch):
+    falso = RemotoFalso()
+    monkeypatch.setattr("app.services.remoto.llamar_banco", falso)
+    return falso
+
+
+TIMEOUT = httpx.ReadTimeout("timeout simulado")

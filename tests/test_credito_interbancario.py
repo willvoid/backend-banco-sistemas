@@ -16,7 +16,7 @@ from sqlalchemy import func, select, update
 
 from app.database import get_db
 from app.errors import ApiError
-from app.firma import cadena_canonica, firmar
+from app.firma import cadena_canonica, firmar, publica_base64
 from app.main import app
 from app.models import Banco, CreditoInterbancario, Cuenta, EventoOperacion, Movimiento
 from app.schemas import SolicitudCredito
@@ -139,14 +139,16 @@ def test_credito_desde_el_propio_banco_se_rechaza(S):
 # --- Por HTTP, con firma Ed25519 real ------------------------------------------------------------------
 @pytest.fixture
 def http(S):
-    """Cliente HTTP contra banco_test y claves registradas para BCO2 y BCO3."""
+    """Cliente HTTP contra banco_test y claves registradas para BCO2 (formato oficial base64)
+    y BCO3 (PEM, que también se acepta)."""
     claves = {b: Ed25519PrivateKey.generate() for b in ("BCO2", "BCO3")}
     with S() as db:
-        for banco, clave in claves.items():
-            pem = clave.public_key().public_bytes(
-                serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-            )
-            db.execute(update(Banco).where(Banco.banco_id == banco).values(clave_publica_pem=pem.decode()))
+        pem = claves["BCO3"].public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        registradas = {"BCO2": publica_base64(claves["BCO2"]), "BCO3": pem.decode()}
+        for banco, clave in registradas.items():
+            db.execute(update(Banco).where(Banco.banco_id == banco).values(clave_publica_pem=clave))
         db.commit()
 
     def db():
@@ -231,5 +233,19 @@ def test_http_conflicto_de_idempotencia_es_409(http):
 
 
 def test_http_campos_demasiado_largos_son_400(http):
-    r = http("POST", "/interbancario/creditos", _cuerpo(concepto="x" * 256))
+    r = http("POST", "/interbancario/creditos", _cuerpo(cuenta_destino="1" * 31))
+    assert r.status_code == 400 and r.json()["error"] == "SOLICITUD_INVALIDA"
+
+
+def test_http_concepto_largo_de_otro_banco_se_recorta(S, http):
+    # El contrato no le fija largo al concepto: se recorta en vez de rechazar plata real.
+    r = http("POST", "/interbancario/creditos", _cuerpo(concepto="x" * 400))
+    assert r.status_code == 200 and r.json()["estado"] == "ACREDITADO"
+    with S() as db:
+        assert len(db.scalar(select(CreditoInterbancario.concepto))) == 255
+
+
+def test_http_importe_mayor_al_maximo_del_openapi_es_400(http):
+    # 05_openapi_v2.yaml: SolicitudCredito.importe tiene maximum 10.000.000.
+    r = http("POST", "/interbancario/creditos", _cuerpo(importe=10_000_001))
     assert r.status_code == 400 and r.json()["error"] == "SOLICITUD_INVALIDA"

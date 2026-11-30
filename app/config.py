@@ -22,6 +22,14 @@ class Settings(BaseSettings):
     # Orígenes permitidos para el frontend en el navegador, separados por coma. "*" = cualquiera.
     cors_origins: str = ""
 
+    # Secretos de rutas propias (fail-closed: vacíos -> esas rutas responden 503).
+    admin_api_key: str = ""  # back office: X-Admin-Key
+    atm_api_key: str = ""  # interfaz del cajero propio: X-Atm-Key
+
+    # Reconciliación de operaciones PENDIENTE contra otros bancos (0 = desactivada).
+    reconciliacion_intervalo_seg: int = 30
+    reconciliacion_max_intentos: int = 5
+
     db_host: str = "127.0.0.1"
     db_port: int = 3306
     db_user: str = "root"

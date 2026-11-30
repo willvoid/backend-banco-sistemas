@@ -1,7 +1,8 @@
+import hmac
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
@@ -83,3 +84,21 @@ async def verificar_firma(request: Request, db: Session = Depends(get_db)) -> Ll
     """Autentica al banco que llama (doc 02, sección 1). Usar en los endpoints interbancarios."""
     cuerpo = await request.body()
     return await run_in_threadpool(_verificar, db, request, cuerpo)
+
+
+def _exigir_clave(esperada: str, recibida: str | None, header: str) -> None:
+    # Fail-closed: sin la clave configurada en el servidor, la ruta no se abre a nadie.
+    if not esperada:
+        raise ApiError("SERVICIO_NO_CONFIGURADO", f"Esta ruta requiere configurar {header} en el servidor")
+    if not recibida or not hmac.compare_digest(recibida.encode(), esperada.encode()):
+        raise ApiError("CLAVE_API_INVALIDA", f"Falta o es inválido el header {header}")
+
+
+def requerir_clave_admin(x_admin_key: str | None = Header(None, alias="X-Admin-Key")) -> None:
+    """Back office del propio banco: no es ni un banco firmando ni un cliente con sesión."""
+    _exigir_clave(get_settings().admin_api_key, x_admin_key, "X-Admin-Key")
+
+
+def requerir_clave_atm(x_atm_key: str | None = Header(None, alias="X-Atm-Key")) -> None:
+    """Interfaz del cajero propio. Clave distinta de la de admin: comprometer una no abre la otra."""
+    _exigir_clave(get_settings().atm_api_key, x_atm_key, "X-Atm-Key")

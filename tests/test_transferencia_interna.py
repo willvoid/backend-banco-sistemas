@@ -142,12 +142,6 @@ def test_misma_cuenta_es_solicitud_invalida(S):
     assert _error(S, ANA, _sol("1001", "1001", 1_000)) == "SOLICITUD_INVALIDA"
 
 
-def test_interbancaria_todavia_no_implementada(S):
-    with pytest.raises(ApiError) as e:
-        _hacer(S, ANA, _sol("1001", "2001", 1_000, banco="BCO2"))
-    assert e.value.status == 501
-
-
 # --- Concurrencia (caso 14) ------------------------------------------------------------------------
 def test_caso14_dos_debitos_simultaneos_solo_uno_pasa(S):
     r = en_paralelo([lambda: _hacer(S, BRUNO, _sol("1002", "1001", 700_000)).estado] * 2)
