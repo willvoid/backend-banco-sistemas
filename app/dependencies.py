@@ -47,10 +47,13 @@ def _verificar(db: Session, request: Request, cuerpo: bytes) -> Llamador:
         h.get("x-timestamp"),
         h.get("x-signature"),
     )
-    if not (banco_id and clave and ts and firma):
+    # Caso 12 del plan de pruebas: firma ausente o inválida -> 401 FIRMA_INVALIDA.
+    if not firma:
+        raise ApiError("FIRMA_INVALIDA", "Falta el header X-Signature")
+    if not (banco_id and clave and ts):
         raise ApiError(
             "SOLICITUD_INVALIDA",
-            "Faltan headers: X-Bank-Id, X-Timestamp, X-Idempotency-Key, X-Signature",
+            "Faltan headers: X-Bank-Id, X-Timestamp, X-Idempotency-Key",
         )
 
     try:

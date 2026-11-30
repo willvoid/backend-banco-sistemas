@@ -249,3 +249,17 @@ def test_http_importe_mayor_al_maximo_del_openapi_es_400(http):
     # 05_openapi_v2.yaml: SolicitudCredito.importe tiene maximum 10.000.000.
     r = http("POST", "/interbancario/creditos", _cuerpo(importe=10_000_001))
     assert r.status_code == 400 and r.json()["error"] == "SOLICITUD_INVALIDA"
+
+
+def test_http_caso12_sin_firma_no_acredita(S, http):
+    # Caso 12: sin X-Signature -> 401 FIRMA_INVALIDA y ningún efecto económico.
+    cliente = TestClient(app, raise_server_exceptions=False)
+    cuerpo = _cuerpo()
+    r = cliente.post("/interbancario/creditos", json=cuerpo, headers={
+        "X-Bank-Id": "BCO2",
+        "X-Timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "X-Idempotency-Key": cuerpo["transfer_id"],
+    })
+    assert r.status_code == 401 and r.json()["error"] == "FIRMA_INVALIDA"
+    assert _saldo(S, "1002") == 1_000_000
+    assert _contar(S, CreditoInterbancario) == 0

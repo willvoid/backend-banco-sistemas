@@ -15,10 +15,18 @@ def test_modelos_mapean_bien():
     configure_mappers()
 
 
-def test_sin_headers_de_firma_es_solicitud_invalida():
-    r = _cliente().get("/cuentas/1001")
-    assert r.status_code == 400
-    assert r.json()["error"] == "SOLICITUD_INVALIDA"
+def test_caso12_sin_firma_es_401_firma_invalida():
+    # Plan de pruebas, caso 12: X-Signature inválida o ausente -> 401 FIRMA_INVALIDA.
+    for ruta in ("/cuentas/1001", "/interbancario/creditos/3fa85f64-5717-4562-b3fc-2c963f66afa6"):
+        r = _cliente().get(ruta)
+        assert r.status_code == 401 and r.json()["error"] == "FIRMA_INVALIDA"
+    r = _cliente().post("/interbancario/creditos", json={}, headers={"X-Bank-Id": "BCO2"})
+    assert r.status_code == 401 and r.json()["error"] == "FIRMA_INVALIDA"
+
+
+def test_con_firma_pero_sin_otros_headers_es_solicitud_invalida():
+    r = _cliente().get("/cuentas/1001", headers={"X-Signature": "AAAA"})
+    assert r.status_code == 400 and r.json()["error"] == "SOLICITUD_INVALIDA"
 
 
 def test_ruta_inexistente_usa_el_formato_de_error():
