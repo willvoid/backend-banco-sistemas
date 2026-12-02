@@ -7,7 +7,7 @@
     {
       "banco_id": "BCO1",
       "nombre": "Continental",
-      "url_base": "http://172.16.4.113:8080",
+      "url_base": "http://172.16.4.146:8080",
       "clave_publica": "jr9ahsI8r8D1glj4LilcZbDa4VsbNCOhnv9A9/xbsGQ="
     },
     {
