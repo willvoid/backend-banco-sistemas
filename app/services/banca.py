@@ -6,7 +6,6 @@ sus clientes). El alias es local: entre bancos solo viaja banco_id + numero_cuen
 
 import base64
 import json
-import re
 from datetime import datetime, timezone
 
 from sqlalchemy import func, or_, select, text
@@ -19,10 +18,9 @@ from app.models import Banco, Cuenta, Titular, Usuario
 from app.passwords import hash_secreto
 from app.schemas import BancoOut, DestinoOut, MovimientoOut, MovimientosOut, PerfilIn, RegistroIn
 from app.services import remoto
-from app.services.comun import banco_registrado, exigir_clave_privada, generar_numero_cuenta
+from app.services.comun import NUMERO_REMOTO, banco_registrado, exigir_clave_privada, generar_numero_cuenta
 
 MAX_CUENTAS_POR_TITULAR = 5
-NUMERO_REMOTO = re.compile(r"^[A-Za-z0-9-]{1,30}$")
 
 
 # --- Registro y perfil ---------------------------------------------------------------------------

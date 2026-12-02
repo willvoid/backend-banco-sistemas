@@ -24,9 +24,10 @@ from app.errors import ApiError, codigo_catalogo
 from app.firma import hash_solicitud
 from app.models import AutorizacionCajero, Cuenta, RetiroCajero
 from app.passwords import verificar_secreto
-from app.schemas import CuentaCajeroOut, PinValidarOut, SolicitudAutorizacionCajero
+from app.schemas import CuentaCajeroOut, PinValidarOut, SaldoCajeroOut, SolicitudAutorizacionCajero
 from app.services import remoto
 from app.services.comun import (
+    NUMERO_REMOTO,
     banco_registrado,
     bloquear_cuenta,
     config_banco,
@@ -254,20 +255,70 @@ def consultar_cuenta(db: Session, banco_cuenta: str, numero_cuenta: str) -> Cuen
             tipo=cuenta.tipo,
             saldo=cuenta.saldo_disponible,
         )
+    datos = _cuenta_remota(db, banco_cuenta, numero_cuenta)
+    # El contrato no obliga a exponer el saldo de cuentas ajenas: se informa como no disponible.
+    return CuentaCajeroOut(
+        banco_id=datos.get("banco_id", banco_cuenta),
+        numero_cuenta=datos.get("numero_cuenta", numero_cuenta),
+        titular=datos.get("titular"),
+        estado=datos.get("estado", "ACTIVA"),
+    )
+
+
+def consultar_saldo(db: Session, banco_cuenta: str, numero_cuenta: str, pin: str) -> SaldoCajeroOut:
+    """Consulta de saldo del cajero propio.
+
+    Tarjeta propia: valida en el orden de validar_pin (cuenta existe, PIN, activa) y devuelve el
+    saldo disponible (saldo menos lo reservado).
+
+    Tarjeta ajena: el contrato no tiene consulta de saldo ni forma de validar un PIN sin retirar,
+    así que el PIN no se verifica ni se envía. Se pide GET /cuentas/{n} al emisor y se muestra el
+    saldo solo si ese banco lo incluye; si no, queda en null ("no disponible").
+    """
+    propio = get_settings().banco_id
+    if banco_cuenta == propio:
+        cuenta = db.scalar(select(Cuenta).where(Cuenta.numero_cuenta == numero_cuenta))
+        if cuenta is None:
+            raise ApiError("CUENTA_NO_EXISTE", "La cuenta no existe en este banco")
+        if not cuenta.pin_hash or not verificar_secreto(pin, cuenta.pin_hash):
+            raise ApiError("PIN_INCORRECTO", "El PIN no es correcto")
+        if cuenta.estado != "ACTIVA":
+            raise ApiError("CUENTA_INACTIVA", "La cuenta está bloqueada o cerrada")
+        return SaldoCajeroOut(
+            banco_id=propio,
+            numero_cuenta=cuenta.numero_cuenta,
+            titular=cuenta.titular.nombre,
+            estado=cuenta.estado,
+            saldo=cuenta.saldo_disponible,
+            pin_verificado=True,
+        )
+
+    datos = _cuenta_remota(db, banco_cuenta, numero_cuenta)
+    saldo = datos.get("saldo")
+    if not isinstance(saldo, int) or isinstance(saldo, bool) or saldo < 0:
+        saldo = None
+    return SaldoCajeroOut(
+        banco_id=datos.get("banco_id", banco_cuenta),
+        numero_cuenta=datos.get("numero_cuenta", numero_cuenta),
+        titular=datos.get("titular"),
+        estado=datos.get("estado", "ACTIVA"),
+        saldo=saldo,
+        pin_verificado=False,
+    )
+
+
+def _cuenta_remota(db: Session, banco_cuenta: str, numero_cuenta: str) -> dict:
+    """GET /cuentas/{n} firmado al banco emisor. Devuelve el JSON de la cuenta."""
     banco = banco_registrado(db, banco_cuenta)
+    if not NUMERO_REMOTO.match(numero_cuenta):
+        raise ApiError("SOLICITUD_INVALIDA", "Número de cuenta inválido")
     exigir_clave_privada()
     r = remoto.llamar(banco, "GET", f"/cuentas/{numero_cuenta}")
     if r.tipo == "ERROR":
         raise ApiError(r.codigo, r.datos.get("mensaje") or "El banco emisor rechazó la consulta", r.status)
     if r.tipo != "OK":
         raise ApiError("BANCO_NO_DISPONIBLE", "No se pudo contactar al banco emisor, probá de nuevo")
-    # El contrato no obliga a exponer el saldo de cuentas ajenas: se informa como no disponible.
-    return CuentaCajeroOut(
-        banco_id=r.datos.get("banco_id", banco_cuenta),
-        numero_cuenta=r.datos.get("numero_cuenta", numero_cuenta),
-        titular=r.datos.get("titular"),
-        estado=r.datos.get("estado", "ACTIVA"),
-    )
+    return r.datos
 
 
 def _buscar_retiro(db: Session, operacion_id: str, datos: SolicitudAutorizacionCajero) -> RetiroCajero | None:

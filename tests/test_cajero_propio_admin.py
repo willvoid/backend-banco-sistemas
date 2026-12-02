@@ -147,6 +147,80 @@ def test_banco_de_tarjeta_desconocido(cliente):
     assert r.status_code == 400 and r.json()["error"] == "BANCO_NO_RECONOCIDO"
 
 
+# --- Consulta de saldo --------------------------------------------------------------------------
+def _consultar_saldo(cliente, banco="BCO2", numero="1001", pin="1234", headers=ATM):
+    return cliente.post("/cajero/saldo", json={"banco_cuenta": banco, "numero_cuenta": numero, "pin": pin}, headers=headers)
+
+
+def test_saldo_tarjeta_propia_con_pin_correcto(cliente, remoto):
+    r = _consultar_saldo(cliente)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"banco_id": "BCO2", "numero_cuenta": "1001", "titular": "Ana Pérez", "estado": "ACTIVA",
+                        "saldo": 5_000_000, "pin_verificado": True}
+    assert remoto.llamadas == []  # tarjeta propia: sin red
+
+
+def test_saldo_propio_es_el_disponible(cliente, S):
+    with S() as db:  # una transferencia interbancaria en curso tiene 200.000 reservados
+        db.execute(update(Cuenta).where(Cuenta.numero_cuenta == "1001").values(saldo_reservado=200_000))
+        db.commit()
+    assert _consultar_saldo(cliente).json()["saldo"] == 4_800_000
+
+
+@pytest.mark.parametrize("numero,pin,status,error", [
+    ("1001", "0000", 403, "PIN_INCORRECTO"),
+    ("9999", "1234", 404, "CUENTA_NO_EXISTE"),
+    ("1004", "1234", 409, "CUENTA_INACTIVA"),
+])
+def test_saldo_tarjeta_propia_rechazos(cliente, numero, pin, status, error):
+    r = _consultar_saldo(cliente, numero=numero, pin=pin)
+    assert r.status_code == status and r.json()["error"] == error
+    assert "saldo" not in r.json()
+
+
+def test_saldo_cuenta_inactiva_con_pin_malo_dice_pin_incorrecto(cliente):
+    # Mismo orden que el emisor: el estado de la cuenta no se revela sin el PIN correcto.
+    assert _consultar_saldo(cliente, numero="1004", pin="0000").json()["error"] == "PIN_INCORRECTO"
+
+
+def test_saldo_exige_la_clave_del_cajero(cliente):
+    assert _consultar_saldo(cliente, headers={}).status_code == 401
+
+
+def test_saldo_tarjeta_ajena_cuando_el_emisor_lo_informa(cliente, remoto):
+    remoto.cargar("GET", "/cuentas/2001", (200, {"banco_id": "BCO1", "numero_cuenta": "2001", "estado": "ACTIVA",
+                                                  "titular": "Carlos", "saldo": 750_000}))
+    r = _consultar_saldo(cliente, banco="BCO1", numero="2001")
+    assert r.json() == {"banco_id": "BCO1", "numero_cuenta": "2001", "titular": "Carlos", "estado": "ACTIVA",
+                        "saldo": 750_000, "pin_verificado": False}
+    metodo, ruta, cuerpo = remoto.llamadas[0]
+    assert (metodo, ruta, cuerpo) == ("GET", "/cuentas/2001", None)  # el PIN no viaja al otro banco
+
+
+@pytest.mark.parametrize("saldo", [None, "750000", True, -5, 12.5])
+def test_saldo_tarjeta_ajena_no_informado_o_invalido_es_null(cliente, remoto, saldo):
+    datos = {"banco_id": "BCO1", "numero_cuenta": "2001", "estado": "ACTIVA"}
+    if saldo is not None:
+        datos["saldo"] = saldo
+    remoto.cargar("GET", "/cuentas/2001", (200, datos))
+    r = _consultar_saldo(cliente, banco="BCO1", numero="2001")
+    assert r.status_code == 200 and r.json()["saldo"] is None and r.json()["pin_verificado"] is False
+
+
+def test_saldo_tarjeta_ajena_errores_del_emisor(cliente, remoto):
+    remoto.cargar("GET", "/cuentas/2999", (404, {"error": "CUENTA_NO_EXISTE", "mensaje": "no existe"}))
+    remoto.cargar("GET", "/cuentas/2500", (500, {"error": "ERROR_INTERNO", "mensaje": "Error no controlado"}))
+    r = _consultar_saldo(cliente, banco="BCO1", numero="2999")
+    assert r.status_code == 404 and r.json()["error"] == "CUENTA_NO_EXISTE"
+    r = _consultar_saldo(cliente, banco="BCO1", numero="2500")
+    assert r.status_code == 504 and r.json()["error"] == "BANCO_NO_DISPONIBLE"
+
+
+def test_saldo_tarjeta_ajena_numero_con_caracteres_raros(cliente, remoto):
+    r = _consultar_saldo(cliente, banco="BCO1", numero="../admin")
+    assert r.status_code == 400 and remoto.llamadas == []
+
+
 # --- Back office -----------------------------------------------------------------------------------
 def test_alta_de_cuenta_con_saldo_inicial_queda_auditada(cliente, S):
     r = cliente.post("/admin/cuentas", headers=ADMIN, json={"documento": "7777777", "nombre": "Comercio SA",

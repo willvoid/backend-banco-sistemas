@@ -57,7 +57,7 @@ db/                  schema_banco_familiar.sql y migraciones
 | Transferencias (frontend) | `POST /transferencias` (interna e interbancaria), `GET /transferencias/{id}`, `POST /transferencias/{id}/reconciliar`, `GET /transferencias/resolver-destino` | hecho |
 | Login y perfil | `POST /auth/login`, `/auth/logout`, `/auth/registro`, `GET/PATCH /auth/me`, `POST /auth/me/cuentas`, `POST /auth/cambiar-password` | hecho |
 | Banca personal | `GET /bancos`, `PATCH /cuentas/{n}/alias`, `GET /cuentas/{n}/movimientos` | hecho |
-| Cajero propio (`X-Atm-Key`) | `POST/GET /cajero/operaciones`, `POST /cajero/pin/validar`, `GET /cajero/cuentas/{n}` | hecho |
+| Cajero propio (`X-Atm-Key`) | `POST/GET /cajero/operaciones`, `POST /cajero/pin/validar`, `GET /cajero/cuentas/{n}`, `POST /cajero/saldo` | hecho |
 | Back office (`X-Admin-Key`) | `POST /admin/cuentas`, `GET /admin/cuentas/{n}`, `PATCH /admin/cuentas/{n}/estado`, `PATCH /admin/cuentas/{n}/pin` | hecho |
 
 Verificado de punta a punta con dos instancias reales (BCO2 y BCO1) con claves en el formato del doc 06:
@@ -102,6 +102,12 @@ El concepto de más de 255 caracteres se recorta en vez de rechazarse.
   banco → este backend firma y llama al emisor (la clave privada nunca sale del servidor). Sin respuesta queda
   `PENDIENTE`: consultar `GET /cajero/operaciones/{id}` antes de entregar efectivo. Nunca se reenvía solo (habría
   que guardar el PIN). `POST /cajero/pin/validar` existe solo para tarjetas propias.
+- **Consulta de saldo** (`POST /cajero/saldo`, `X-Atm-Key`), cuerpo `{"banco_cuenta", "numero_cuenta", "pin"}`:
+  - Tarjeta propia: valida el PIN y devuelve el saldo disponible (saldo menos lo reservado). Errores:
+    `CUENTA_NO_EXISTE` 404, `PIN_INCORRECTO` 403, `CUENTA_INACTIVA` 409.
+  - Tarjeta de otro banco: el contrato no tiene consulta de saldo ni forma de validar un PIN sin retirar. El PIN no
+    se envía; se consulta `GET /cuentas/{n}` al emisor y `saldo` viene solo si ese banco lo informa (si no, `null`).
+  - `pin_verificado` es `true` solo en tarjetas propias. Las 3 oportunidades de PIN las cuenta la app.
 
 ## Banca personal
 

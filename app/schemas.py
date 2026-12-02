@@ -211,6 +211,21 @@ class CuentaCajeroOut(BaseModel):
     saldo: int | None = Field(default=None, description="Solo para cuentas propias; null = no disponible")
 
 
+class SaldoCajeroIn(BaseModel):
+    banco_cuenta: BancoId
+    numero_cuenta: NumeroCuenta
+    pin: str = Field(max_length=72, repr=False, description="Se valida solo en tarjetas propias; nunca se guarda")
+
+
+class SaldoCajeroOut(BaseModel):
+    banco_id: str
+    numero_cuenta: str
+    titular: str | None = None
+    estado: EstadoCuenta
+    saldo: int | None = Field(default=None, description="Saldo disponible; null = el banco emisor no lo informa")
+    pin_verificado: bool = Field(description="True solo en tarjetas propias: el contrato no permite validar el PIN de otro banco sin retirar")
+
+
 # --- Back office (X-Admin-Key) -------------------------------------------------------------
 class CuentaNuevaAdminIn(BaseModel):
     documento: str = Field(pattern=r"^\d{5,12}$")

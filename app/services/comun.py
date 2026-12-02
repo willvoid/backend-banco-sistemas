@@ -1,5 +1,6 @@
 """Piezas compartidas por los servicios: bloqueos de cuenta, límite diario y auditoría."""
 
+import re
 import secrets
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -11,6 +12,9 @@ from app.config import get_settings
 from app.errors import ApiError
 from app.firma import cargar_clave_privada
 from app.models import Banco, ConfigBanco, ConsumoDiario, Cuenta, EventoOperacion, Movimiento
+
+# Número de cuenta que se pone en la ruta de una llamada a otro banco (sin '/', '?', etc.).
+NUMERO_REMOTO = re.compile(r"^[A-Za-z0-9-]{1,30}$")
 
 
 def config_banco(db: Session) -> ConfigBanco:
