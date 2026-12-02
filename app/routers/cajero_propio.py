@@ -10,6 +10,8 @@ from app.schemas import (
     CuentaCajeroOut,
     PinValidarIn,
     PinValidarOut,
+    SaldoCajeroIn,
+    SaldoCajeroOut,
     SolicitudAutorizacionCajero,
 )
 from app.services import cajero
@@ -49,3 +51,15 @@ def consultar_cuenta(
 ):
     """Datos de la cuenta de la tarjeta. El saldo solo se informa para cuentas propias."""
     return cajero.consultar_cuenta(db, banco_cuenta, numero_cuenta)
+
+
+@router.post("/saldo", response_model=SaldoCajeroOut)
+def consultar_saldo(datos: SaldoCajeroIn, db: Session = Depends(get_db)):
+    """Consulta de saldo.
+
+    Tarjeta propia: valida el PIN y devuelve el saldo disponible (errores: CUENTA_NO_EXISTE 404,
+    PIN_INCORRECTO 403, CUENTA_INACTIVA 409). Tarjeta de otro banco: el contrato no permite
+    validar su PIN sin retirar; el PIN no se envía y el saldo viene solo si ese banco lo informa
+    en GET /cuentas (si no, `saldo` es null). `pin_verificado` indica cuál de los dos casos fue.
+    """
+    return cajero.consultar_saldo(db, datos.banco_cuenta, datos.numero_cuenta, datos.pin)
